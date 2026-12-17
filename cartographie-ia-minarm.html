@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cartographie des acteurs de l'IA — MINARM</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --bg-soft: #161d30;
+    --card: #1c2540;
+    --card-hover: #232f52;
+    --border: #2c3a63;
+    --text: #e8ecf6;
+    --muted: #93a0c4;
+    --accent: #5b8cff;
+    --done: #2fbf71;
+    --planned: #f0a832;
+    --todo: #8b96b8;
+    --minarm: #5b8cff;
+    --industrie: #b678f0;
+    --recherche: #2fd4c4;
+    --etranger: #ff7d6b;
+    --projet: #f0c04a;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(1200px 600px at 70% -10%, #1b2547 0%, var(--bg) 55%);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 32px 24px 64px; }
+  header.hero { text-align: center; margin-bottom: 28px; }
+  header.hero .emoji { font-size: 44px; }
+  header.hero h1 { font-size: clamp(22px, 3.4vw, 34px); margin: 10px 0 8px; font-weight: 700; }
+  header.hero p { color: var(--muted); max-width: 860px; margin: 0 auto; font-size: 15px; }
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;
+    margin: 18px 0 30px;
+  }
+  .chip {
+    border: 1px solid var(--border); background: var(--bg-soft);
+    color: var(--text); padding: 7px 14px; border-radius: 999px;
+    font-size: 13px; cursor: pointer; transition: all .15s ease;
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  .chip:hover { background: var(--card-hover); }
+  .chip.active { border-color: var(--accent); background: #22315e; box-shadow: 0 0 0 1px var(--accent) inset; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .dot.done { background: var(--done); }
+  .dot.planned { background: var(--planned); }
+  .dot.todo { background: var(--todo); }
+  .dot.minarm { background: var(--minarm); }
+  .dot.industrie { background: var(--industrie); }
+  .dot.recherche { background: var(--recherche); }
+  .dot.etranger { background: var(--etranger); }
+  .dot.projet { background: var(--projet); }
+
+  h2.section {
+    font-size: 20px; margin: 40px 0 16px; display: flex; align-items: center; gap: 10px;
+  }
+  h2.section::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+  /* ---- Map ---- */
+  .map { display: flex; flex-direction: column; gap: 0; }
+  .projects {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 14px; margin-bottom: 8px;
+  }
+  .project-card {
+    background: linear-gradient(160deg, #2a2a20, var(--card));
+    border: 1px solid #4a4526; border-radius: 14px; padding: 14px 16px;
+  }
+  .project-card h3 { color: var(--projet); font-size: 15px; margin-bottom: 4px; }
+  .project-card p { font-size: 12.5px; color: var(--muted); }
+  .connector {
+    height: 26px; display: flex; justify-content: center;
+  }
+  .connector svg { height: 26px; width: 100%; }
+  .pillars {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+  }
+  .pillar {
+    background: var(--bg-soft); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px;
+  }
+  .pillar h3 {
+    font-size: 14px; text-transform: uppercase; letter-spacing: .06em;
+    margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+    padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .pillar.minarm h3 { color: var(--minarm); }
+  .pillar.industrie h3 { color: var(--industrie); }
+  .pillar.recherche h3 { color: var(--recherche); }
+  .pillar.etranger h3 { color: var(--etranger); }
+  .actor-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; margin-bottom: 9px;
+    transition: transform .12s ease, background .12s ease;
+  }
+  .actor-card:hover { background: var(--card-hover); transform: translateX(3px); }
+  .actor-card .name { font-size: 13.5px; font-weight: 600; }
+  .actor-card .role { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badge {
+    display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
+    padding: 2px 8px; border-radius: 999px; margin-top: 6px; text-transform: uppercase;
+  }
+  .badge.done { background: rgba(47,191,113,.15); color: var(--done); border: 1px solid rgba(47,191,113,.4); }
+  .badge.planned { background: rgba(240,168,50,.15); color: var(--planned); border: 1px solid rgba(240,168,50,.4); }
+  .badge.todo { background: rgba(139,150,184,.15); color: var(--todo); border: 1px solid rgba(139,150,184,.4); }
+  .actor-card.hidden { display: none; }
+
+  /* ---- Tables ---- */
+  .table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--bg-soft); }
+  th {
+    text-align: left; padding: 12px 14px; font-size: 12px; text-transform: uppercase;
+    letter-spacing: .05em; color: var(--muted); border-bottom: 1px solid var(--border);
+    background: #131a2c; white-space: nowrap;
+  }
+  td { padding: 12px 14px; border-bottom: 1px solid #222d4d; vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #1a2340; }
+  td .sub { color: var(--muted); font-size: 12px; }
+
+  /* ---- Links ---- */
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .link-card {
+    background: var(--bg-soft); border: 1px solid var(--border);
+    border-left: 4px solid var(--accent); border-radius: 10px; padding: 14px 16px; font-size: 13.5px;
+  }
+  .link-card b { color: var(--accent); }
+  .link-card:nth-child(4n+2) { border-left-color: var(--industrie); }
+  .link-card:nth-child(4n+3) { border-left-color: var(--recherche); }
+  .link-card:nth-child(4n+4) { border-left-color: var(--etranger); }
+
+  footer {
+    margin-top: 48px; text-align: center; color: var(--muted); font-size: 12.5px;
+  }
+  footer a { color: var(--accent); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="emoji">🗺️</div>
+    <h1>Cartographie des acteurs de l'IA<br>à l'intérieur et autour du MINARM</h1>
+    <p>Acteurs de l'intelligence artificielle ayant une responsabilité et/ou un projet dans le domaine de la défense :
+    au sein du MINARM et dans son écosystème (industrie, recherche, partenaires étrangers).
+    Les acteurs <b style="color:var(--done)">rencontrés</b> sont distingués des acteurs <b style="color:var(--planned)">programmés</b> ou <b style="color:var(--todo)">à programmer</b>.</p>
+  </header>
+
+  <div class="legend" id="filters">
+    <button class="chip active" data-filter="all">Tous les acteurs</button>
+    <button class="chip" data-filter="done"><span class="dot done"></span>Réalisés</button>
+    <button class="chip" data-filter="planned"><span class="dot planned"></span>Programmés</button>
+    <button class="chip" data-filter="todo"><span class="dot todo"></span>À programmer</button>
+    <button class="chip" data-filter="minarm"><span class="dot minarm"></span>MINARM</button>
+    <button class="chip" data-filter="industrie"><span class="dot industrie"></span>Industrie</button>
+    <button class="chip" data-filter="recherche"><span class="dot recherche"></span>Recherche</button>
+    <button class="chip" data-filter="etranger"><span class="dot etranger"></span>Étranger / OTAN</button>
+  </div>
+
+  <h2 class="section">🛰️ Vue d'ensemble</h2>
+  <div class="map">
+    <div class="projects">
+      <div class="project-card"><h3>Arcadia</h3><p>C2 augmenté MINARM — nœud central du dispositif</p></div>
+      <div class="project-card"><h3>Artemis.IA</h3><p>Plateforme data/IA souveraine (Agence du numérique de défense / ATHEA)</p></div>
+      <div class="project-card"><h3>HexaForce vs MSS</h3><p>Thales (HexaForce) face à Palantir/NCIA (MSS) — test à DIBAX 26</p></div>
+      <div class="project-card"><h3>Pendragon</h3><p>Robots terrestres (AMIAD)</p></div>
+    </div>
+    <div class="connector">
+      <svg viewBox="0 0 1000 26" preserveAspectRatio="none">
+        <line x1="500" y1="0" x2="500" y2="8" stroke="#2c3a63" stroke-width="2"/>
+        <line x1="125" y1="8" x2="875" y2="8" stroke="#2c3a63" stroke-width="2"/>
+        <line x1="125" y1="8" x2="125" y2="26" stroke="#2c3a63" stroke-width="2"/>
+        <line x1="375" y1="8" x2="375" y2="26" stroke="#2c3a63" stroke-width="2"/>
+        <line x1="625" y1="8" x2="625" y2="26" stroke="#2c3a63" stroke-width="2"/>
+        <line x1="875" y1="8" x2="875" y2="26" stroke="#2c3a63" stroke-width="2"/>
+      </svg>
+    </div>
+    <div class="pillars">
+      <div class="pillar minarm" data-cat="minarm">
+        <h3><span class="dot minarm"></span>MINARM</h3>
+        <div class="actor-card" data-status="done"><div class="name">AMIAD — CA Vincent Sébastien</div><div class="role">Directeur adjoint, adjoint « forces » · Capdeville (emploi), LCL Aguillon (réf. C2)</div><span class="badge done">Réalisé</span></div>
+        <div class="actor-card" data-status="done"><div class="name">EMA — SNA — CA Vincent Sébastien</div><div class="role">Division « stratégie numérique des armées » (depuis 01/03/2026) — Arcadia</div><span class="badge done">Réalisé</span></div>
+        <div class="actor-card" data-status="planned"><div class="name">CECIA — GBR Christophe Bizien</div><div class="role">Commandant du Centre expert du commandement interarmées (depuis 01/08/2026)</div><span class="badge planned">Programmé 15/12/2026</span></div>
+        <div class="actor-card" data-status="planned"><div class="name">CECIA — Officier trait (TBD)</div><div class="role">Traitement de l'IA au niveau du commandement interarmées, Parcelle Est</div><span class="badge planned">Programmé 02/12/2026</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">CND — serv. C2 num. — CA C. Chetaille</div><div class="role">Commandement numérique interarmées</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">Agence du numérique de défense</div><div class="role">Pilote la plateforme Artemis.IA</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">DGA — MI / SASD — A. de Saint Affrique</div><div class="role">Direction générale de l'armement</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">CPCO</div><div class="role">Commandement pour les opérations — terrain C2</div><span class="badge todo">À programmer</span></div>
+      </div>
+      <div class="pillar industrie" data-cat="industrie">
+        <h3><span class="dot industrie"></span>Industrie</h3>
+        <div class="actor-card" data-status="done"><div class="name">Thales / HexaForce — Olivier Kermagoret</div><div class="role">VP Thales, C4ISR nouvelle génération (site Hélios, Vélizy) — réponse à Arcadia</div><span class="badge done">Réalisé</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">ATHEA (Atos / Thales)</div><div class="role">Coentreprise réalisant la plateforme Artemis.IA</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">Mistral AI — POC</div><div class="role">Orchestration agentique mutualisée avec l'AMIAD</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="planned"><div class="name">Comand AI — Florian Maillarbaux</div><div class="role">Outils de planification augmentés par l'IA, ancien EMA / BCG, président X-Défense</div><span class="badge planned">Programmé 24/11/2026</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">Comand AI — POC</div><div class="role">Outils de planification IA</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">OVHcloud — COL Bruno de San Nicolas</div><div class="role">Cloud de défense souverain, ancien représentant FR à la NCIA, ancien EMA</div><span class="badge todo">À programmer</span></div>
+      </div>
+      <div class="pillar recherche" data-cat="recherche">
+        <h3><span class="dot recherche"></span>Recherche / Académique</h3>
+        <div class="actor-card" data-status="done"><div class="name">Ifri — Dr Laure de Roucy-Rochegonde</div><div class="role">Directrice du Centre géopolitique des technologies (CERI / Sciences Po)</div><span class="badge done">Réalisé</span></div>
+        <div class="actor-card" data-status="done"><div class="name">CESM — Dr Nicolas Mazzucchi (+ EV1 E. Ducourtil)</div><div class="role">Sous-directeur Stratégie navale, Wargaming et Prospective — relais de contacts</div><span class="badge done">Réalisé</span></div>
+        <div class="actor-card" data-status="done"><div class="name">HEC Paris — Pr Olivier Sibony</div><div class="role">Stratégie — grille faisabilité × acceptabilité appliquée au C2</div><span class="badge done">Réalisé</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">FRS — P. Gros</div><div class="role">Fondation pour la recherche stratégique</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">École de guerre, CATOD, LTE, IFESO, CICDE</div><div class="role">Organismes de doctrine et de formation (contacts via CESM : Verdier, Habibeche)</div><span class="badge todo">À programmer</span></div>
+      </div>
+      <div class="pillar etranger" data-cat="etranger">
+        <h3><span class="dot etranger"></span>Étranger / OTAN</h3>
+        <div class="actor-card" data-status="done"><div class="name">RUSI — Maj B. Woodward & LCDR J. Darcy</div><div class="role">Research advisors, Visiting Fellows Military Sciences — volet franco-britannique</div><span class="badge done">Réalisé</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">RUSI — Paul O'Neill</div><div class="role">« Trust in AI » — étude Sylvia Digital Targeting Web</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">MOD / Defence AI Centre (UK)</div><div class="role">Comparaison franco-britannique des systèmes</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">NCIA → MSS NATO (ACO)</div><div class="role">MSS acquis par la NCIA pour l'ACO / SHAPE</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">SHAPE, JWC, DIBAX</div><div class="role">Interopérabilité HexaForce / MSS — exercice DIBAX 26</div><span class="badge todo">À programmer</span></div>
+        <div class="actor-card" data-status="todo"><div class="name">MDD Londres — Christina Venard</div><div class="role">Contact britannique (via CESM)</div><span class="badge todo">À programmer</span></div>
+      </div>
+    </div>
+  </div>
+
+  <h2 class="section">✅ Acteurs rencontrés (statut « Réalisé »)</h2>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Acteur</th><th>Organisation</th><th>Responsabilité / rôle</th><th>Projet(s) lié(s)</th></tr></thead>
+      <tbody>
+        <tr><td><b>Olivier Kermagoret</b></td><td>Thales</td><td>VP Thales en charge d'HexaForce (C4ISR nouvelle génération, site Hélios, Vélizy)</td><td>HexaForce (réponse à Arcadia) ; middleware Artemis.IA ; test avec MSS à DIBAX 26</td></tr>
+        <tr><td><b>Dr Nicolas Mazzucchi</b><div class="sub">+ EV1 Enguerrand Ducourtil</div></td><td>CESM</td><td>Sous-directeur Stratégie navale, Wargaming et Prospective</td><td>Modélisation d'état-major, red teaming de l'adoption de l'IA ; a ouvert les contacts IFESO, CICDE, CATOD LTE, EdG, FRS, DGA/SASD, CND, CCF, Ifri, MDD Londres</td></tr>
+        <tr><td><b>Dr Laure de Roucy-Rochegonde</b></td><td>Ifri</td><td>Directrice du Centre géopolitique des technologies (chercheuse associée CERI/Sciences Po)</td><td>Mise en relation entreprises, AMIAD, FRS</td></tr>
+        <tr><td><b>CA Vincent Sébastien</b></td><td>AMIAD</td><td>Directeur adjoint de l'AMIAD, adjoint « forces », sous-directeur « produits et cas d'usage »</td><td>Conception et mise à disposition des produits d'IA pour les forces ; certification (Train, Test, Trust)</td></tr>
+        <tr><td><b>CA Vincent Sébastien</b><div class="sub">homonyme distinct</div></td><td>EMA</td><td>Chef de la division « stratégie numérique des armées » (SNA) depuis le 01/03/2026</td><td>Arcadia = fondations d'un C2 massivement data/IA (cloud + Artemis + applications dont HexaForce) ; agents IA mutualisés AMIAD / Mistral</td></tr>
+        <tr><td><b>Pr Olivier Sibony</b></td><td>HEC Paris</td><td>Professeur de stratégie (Associate Fellow Saïd, Oxford ; ancien McKinsey)</td><td>Grille faisabilité technique × acceptabilité (avec E. Hazan) appliquée au C2 ; automatisation vs codécision</td></tr>
+        <tr><td><b>Maj Bradley Woodward & LCDR John Darcy</b></td><td>RUSI (partenaire)</td><td>Research advisors, Visiting Fellows Military Sciences</td><td>Cadrage de l'outline, comparaison franco-britannique, terrains CPCO / French Strike Force HQ Toulon / ALINDIEN</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="section">📅 Acteurs programmés ou à programmer</h2>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Acteur</th><th>Organisation</th><th>Responsabilité / angle visé</th><th>Statut</th></tr></thead>
+      <tbody>
+        <tr><td><b>Florian Maillarbaux</b></td><td>Comand AI</td><td>Outils de planification augmentés par l'IA (« plus d'augmentation, moins d'automatisation ») ; ancien EMA, BCG ; président X-Défense</td><td><span class="badge planned">Programmé 24/11/2026</span></td></tr>
+        <tr><td><b>Thomas Dussauge</b></td><td>TBD</td><td>Projet d'entretien avec questions</td><td><span class="badge planned">Programmé 01/12/2026</span></td></tr>
+        <tr><td><b>Officier trait CECIA (TBD)</b></td><td>CECIA, Parcelle Est</td><td>Traitement de l'IA au niveau du commandement interarmées</td><td><span class="badge planned">Programmé 02/12/2026</span></td></tr>
+        <tr><td><b>GBR Christophe Bizien</b></td><td>CECIA</td><td>Commandant du Centre expert du commandement interarmées (depuis 01/08/2026)</td><td><span class="badge planned">Programmé 15/12/2026</span></td></tr>
+        <tr><td><b>COL Bruno de San Nicolas</b></td><td>OVHcloud</td><td>Cloud de défense souverain ; ancien représentant FR à la NCIA, ancien EMA</td><td><span class="badge todo">À programmer</span></td></tr>
+        <tr><td><b>GBA Jean-Patrice Le Saint</b></td><td>CESA</td><td>Directeur du Centre d'études stratégiques aérospatiales</td><td><span class="badge todo">À programmer</span></td></tr>
+        <tr><td><b>Représentant CCF</b></td><td>CCF</td><td>À identifier</td><td><span class="badge todo">À programmer</span></td></tr>
+        <tr><td><b>POC Mistral AI</b></td><td>Mistral AI</td><td>Orchestration agentique mutualisée avec l'AMIAD</td><td><span class="badge todo">À programmer</span></td></tr>
+        <tr><td><b>POC Comand AI</b></td><td>Comand AI</td><td>Outils de planification IA</td><td><span class="badge todo">À programmer</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="section">🔗 Liens entre acteurs</h2>
+  <div class="links">
+    <div class="link-card"><b>Arcadia (MINARM), nœud central :</b> le programme C2 augmenté relie l'EMA/SNA (CA Sébastien, vision institutionnelle), l'AMIAD (CA Sébastien, produits et cas d'usage ; LCL Aguillon référent C2), la plateforme Artemis.IA (Agence du numérique de défense / ATHEA) et l'application HexaForce (Thales, O. Kermagoret), « pierre angulaire » possible d'Arcadia.</div>
+    <div class="link-card"><b>Deux CA Vincent Sébastien, deux prismes complémentaires :</b> AMIAD (produits, certification Train-Test-Trust, emploi avec Capdeville) ↔ EMA/SNA (stratégie numérique, place de l'humain dans le C2) ; mêmes interlocuteurs (Aguillon, Capdeville) et même plateforme (Artemis).</div>
+    <div class="link-card"><b>AMIAD ↔ Mistral AI :</b> capacités communes d'orchestration agentique (agents déjà utilisés pour faire communiquer Arcadia et Maven).</div>
+    <div class="link-card"><b>Industrie ↔ MINARM :</b> Thales/HexaForce en concurrence avec MSS Palantir (NCIA, ACO/SHAPE), test comparatif à DIBAX 26 ; Comand AI recoupe la vision « augmentation » de l'AMIAD ; OVHcloud fournit la couche cloud souverain (expérience OTAN/NCIA).</div>
+    <div class="link-card"><b>Recherche, relais de contacts :</b> Mazzucchi (CESM) a orienté vers IFESO, CICDE, CATOD LTE, École de guerre, FRS, DGA/SASD, CND, CCF, MDD Londres ; Roucy-Rochegonde (Ifri) relie entreprises, AMIAD et FRS.</div>
+    <div class="link-card"><b>Volet franco-britannique :</b> RUSI (Woodward, Darcy) ↔ binôme — comparaison des systèmes (Digital Targeting Web UK, NATO Maven, Delta ukrainien vs Arcadia/HexaForce) et terrains communs (CPCO, French Strike Force HQ Toulon, ALINDIEN) ; Paul O'Neill sur « Trust in AI » ; Christina Venard (MDD Londres).</div>
+    <div class="link-card"><b>Organismes de doctrine C2 :</b> CECIA (GBR Bizien) et CND (CA Chetaille) structurent le commandement interarmées et le commandement numérique interarmées, en amont des états-majors opératifs (CPCO, COMFRSTRIKFOR).</div>
+  </div>
+
+  <footer>
+    Source : <a href="https://app.notion.com/p/4366978d62d481eeab53ff9c3227b7a6?pvs=204">Cartographie des acteurs de l'IA — Notion</a> · Page générée le 14/12/2026 · Projet « Academic Writing UK — RUSI : AI, Command and the Future of Military Leadership »
+  </footer>
+</div>
+
+<script>
+  const chips = document.querySelectorAll('#filters .chip');
+  const cards = document.querySelectorAll('.actor-card');
+  chips.forEach(chip => {
+    chip.addEventListener('click', () => {
+      chips.forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      const f = chip.dataset.filter;
+      cards.forEach(card => {
+        const status = card.dataset.status;
+        const pillar = card.closest('.pillar');
+        const cat = pillar ? pillar.dataset.cat : null;
+        let show = true;
+        if (f === 'all') show = true;
+        else if (['done','planned','todo'].includes(f)) show = (status === f);
+        else show = (cat === f);
+        card.classList.toggle('hidden', !show);
+      });
+    });
+  });
+</script>
+</body>
+</html>
