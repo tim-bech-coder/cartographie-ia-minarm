@@ -1,0 +1,25 @@
+name: HTML check
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate HTML files parse correctly
+        run: |
+          python3 - <<'PY'
+          import glob, sys
+          from html.parser import HTMLParser
+          class P(HTMLParser):
+              def error(self, message):
+                  raise ValueError(message)
+          files = glob.glob('**/*.html', recursive=True)
+          assert files, 'no HTML files found'
+          for f in files:
+              P().feed(open(f, encoding='utf-8').read())
+              print(f'OK: {f}')
+          PY
