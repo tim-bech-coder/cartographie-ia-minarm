@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Globe des séismes — 24 dernières heures</title>
+<style>
+  /* ===== Mise en page générale : interface sobre, sombre, lisible sur grand écran ===== */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #0b0e13; color: #dfe5ec;
+    font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  #scene { position: fixed; inset: 0; display: block; }
+
+  /* ===== Bandeau supérieur : titre + compteurs permanents ===== */
+  #hud { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center;
+    gap: 24px; padding: 12px 20px; background: rgba(10, 14, 20, 0.82);
+    border-bottom: 1px solid #232c3a; backdrop-filter: blur(6px); z-index: 10; flex-wrap: wrap; }
+  #hud h1 { font-size: 17px; font-weight: 600; letter-spacing: 0.4px; color: #f2f5f8; white-space: nowrap; }
+  .stat { font-size: 13px; color: #9fb0c3; white-space: nowrap; }
+  .stat b { color: #ffffff; font-variant-numeric: tabular-nums; }
+
+  /* ===== Badge « Mode hors ligne » affiché si le chargement échoue ===== */
+  #offline { display: none; background: #7a2e12; color: #ffd9c2; font-size: 13px;
+    font-weight: 600; padding: 4px 12px; border-radius: 4px; white-space: nowrap; }
+
+  /* ===== Panneau latéral : curseur de magnitude + fiche séisme ===== */
+  #panel { position: fixed; top: 64px; right: 16px; width: 320px; z-index: 10;
+    display: flex; flex-direction: column; gap: 12px; }
+  .card { background: rgba(13, 18, 26, 0.9); border: 1px solid #232c3a; border-radius: 8px;
+    padding: 14px 16px; backdrop-filter: blur(6px); }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #8fa1b8;
+    margin-bottom: 10px; }
+  #filter-row { display: flex; align-items: center; gap: 10px; }
+  #mag-filter { flex: 1; accent-color: #e8a13c; cursor: pointer; }
+  #mag-value { font-size: 15px; font-weight: 700; color: #f0b45c; min-width: 30px; text-align: right;
+    font-variant-numeric: tabular-nums; }
+
+  /* ===== Fiche détaillée d'un séisme (cachée tant qu'aucun clic) ===== */
+  #fiche { display: none; }
+  #fiche .lieu { font-size: 15px; font-weight: 600; color: #fff; margin-bottom: 8px; }
+  #fiche .ligne { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0;
+    border-bottom: 1px solid #1c2432; color: #9fb0c3; }
+  #fiche .ligne span:last-child { color: #e8edf3; font-variant-numeric: tabular-nums; }
+  #meteo { margin-top: 10px; font-size: 13px; color: #a9c7e8; line-height: 1.5; }
+  #meteo-chargement { margin-top: 10px; font-size: 12px; color: #6b7a8d; font-style: italic; }
+  #fermer { margin-top: 10px; width: 100%; background: #1d2735; color: #cdd7e2; border: 1px solid #2c3a4e;
+    border-radius: 5px; padding: 6px 0; font-size: 12px; cursor: pointer; }
+  #fermer:hover { background: #273447; }
+
+  /* ===== Bouton « Mode présentation » ===== */
+  #btn-pres { background: #1d2735; color: #cdd7e2; border: 1px solid #2c3a4e; border-radius: 5px;
+    padding: 5px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  #btn-pres:hover { background: #273447; }
+
+  /* ===== Pied de page : aide ===== */
+  #aide { position: fixed; bottom: 10px; left: 16px; font-size: 11.5px; color: #5d6c80; z-index: 10; }
+  @media (max-width: 900px) { #panel { width: 260px; } #hud { gap: 12px; } }
+</style>
+
+<!-- Import de Three.js via CDN (jsdelivr) + OrbitControls pour pivoter/zoomer à la souris -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+
+<!-- Bandeau supérieur : titre, compteurs, badge hors ligne -->
+<div id="hud">
+  <h1>🌍 Séismes — dernières 24 h (USGS)</h1>
+  <div class="stat">Séismes affichés : <b id="nb">–</b></div>
+  <div class="stat">Magnitude max : <b id="magmax">–</b></div>
+  <div class="stat">Dernière mise à jour : <b id="maj">–</b></div>
+  <div id="offline">⚠ Mode hors ligne — données fictives</div>
+  <button id="btn-pres">🎬 Mode présentation</button>
+</div>
+
+<!-- Panneau latéral -->
+<div id="panel">
+  <div class="card">
+    <h2>Filtre — magnitude minimale</h2>
+    <div id="filter-row">
+      <input type="range" id="mag-filter" min="0" max="8" step="0.5" value="0">
+      <span id="mag-value">0.0</span>
+    </div>
+  </div>
+  <div class="card" id="fiche">
+    <h2>Fiche séisme</h2>
+    <div class="lieu" id="f-lieu">–</div>
+    <div class="ligne"><span>Magnitude</span><span id="f-mag">–</span></div>
+    <div class="ligne"><span>Profondeur</span><span id="f-prof">–</span></div>
+    <div class="ligne"><span>Heure (UTC)</span><span id="f-heure">–</span></div>
+    <div id="meteo-chargement">Météo en cours de chargement…</div>
+    <div id="meteo"></div>
+    <button id="fermer">Fermer</button>
+  </div>
+</div>
+
+<div id="aide">Glissez pour pivoter · Molette pour zoomer · Cliquez sur un point rouge pour les détails</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   1. SCÈNE 3D : caméra, rendu, contrôles souris, lumières
+   ============================================================ */
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // net sans ralentir
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0e13);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 0.6, 3.4);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;          // mouvement fluide
+controls.dampingFactor = 0.06;
+controls.minDistance = 1.4;             // zoom max
+controls.maxDistance = 8;               // zoom min
+controls.autoRotate = true;             // rotation lente permanente
+controls.autoRotateSpeed = 0.5;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const soleil = new THREE.DirectionalLight(0xffffff, 1.4);
+soleil.position.set(5, 2, 3);
+scene.add(soleil);
+
+/* ============================================================
+   2. GLOBE TERRESTRE : sphère + texture réaliste (CDN) avec
+      repli sur une texture procédurale si hors ligne
+   ============================================================ */
+const RAYON = 1;
+const globe = new THREE.Mesh(
+  new THREE.SphereGeometry(RAYON, 64, 64),
+  new THREE.MeshPhongMaterial({ color: 0x3a6ea5, shininess: 12 })
+);
+scene.add(globe);
+
+// Texture procédurale de secours (océans + continents bruités) dessinée sur canvas
+function textureProcedurale() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#14456e'; g.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 260; i++) { // taches « continents » vert/brun
+    const x = Math.random() * 1024, y = 60 + Math.random() * 392, r = 12 + Math.random() * 55;
+    g.fillStyle = Math.random() > 0.5 ? 'rgba(74,110,60,0.85)' : 'rgba(140,120,80,0.8)';
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+// Tentative de chargement d'une vraie texture de la Terre ; repli procédural en cas d'échec
+const tex = new THREE.TextureLoader();
+tex.load(
+  'https://cdn.jsdelivr.net/npm/three-globe@2.31.0/example/img/earth-blue-marble.jpg',
+  (t) => { globe.material.map = t; globe.material.color.set(0xffffff); globe.material.needsUpdate = true; },
+  undefined,
+  () => { globe.material.map = textureProcedurale(); globe.material.color.set(0xffffff); globe.material.needsUpdate = true; }
+);
+
+// Grille de coordonnées (légère) pour le rendu « globe »
+const grille = new THREE.Mesh(
+  new THREE.SphereGeometry(RAYON + 0.001, 32, 32),
+  new THREE.MeshBasicMaterial({ color: 0x2a3a52, wireframe: true, transparent: true, opacity: 0.18 })
+);
+scene.add(grille);
+
+/* ============================================================
+   3. Marqueurs DE SÉISMES : un petit groupe par séisme
+   ============================================================ */
+const groupeSeismes = new THREE.Group();
+scene.add(groupeSeismes);
+let seimes = [];            // données actuellement affichées
+let minMagnitude = 0;       // seuil du curseur
+
+// Conversion latitude/longitude -> coordonnées 3D sur la sphère
+function latLonVersVecteur(lat, lon, r) {
+  const phi = (90 - lat) * Math.PI / 180;
+  const theta = (lon + 180) * Math.PI / 180;
+  return new THREE.Vector3(
+    -r * Math.sin(phi) * Math.cos(theta),
+     r * Math.cos(phi),
+     r * Math.sin(phi) * Math.sin(theta)
+  );
+}
+
+// Couleur selon la magnitude (échelle verdâtre -> rouge)
+function couleurMagnitude(m) {
+  if (m < 3) return 0x4caf50;
+  if (m < 4) return 0x9ccc65;
+  if (m < 5) return 0xffeb3b;
+  if (m < 6) return 0xff9800;
+  if (m < 7) return 0xf44336;
+  return 0xb71c1c;
+}
+
+// Reconstruit tous les marqueurs visibles selon le filtre de magnitude
+function reconstruireMarqueurs() {
+  groupeSeismes.clear();
+  seimes.forEach(s => {
+    if (s.mag < minMagnitude) return; // filtré par le curseur
+    const taille = 0.006 + s.mag * 0.004; // plus la magnitude est forte, plus le point est gros
+    const pos = latLonVersVecteur(s.lat, s.lon, RAYON + 0.012 + s.mag * 0.0012);
+    const m = new THREE.Mesh(
+      new THREE.SphereGeometry(taille, 12, 12),
+      new THREE.MeshBasicMaterial({ color: couleurMagnitude(s.mag) })
+    );
+    m.position.copy(pos);
+    m.userData = s; // pour retrouver le séisme au clic
+    groupeSeismes.add(m);
+  });
+}
+
+/* ============================================================
+   4. DONNÉES : USGS (24 h) + jeu fictif de secours hors ligne
+   ============================================================ */
+const URL_USGS = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson';
+
+// 20 séismes fictifs utilisés uniquement en « Mode hors ligne »
+const SEISMES_FICTIFS = [
+  { lieu: 'Sud de la Californie, USA',        mag: 4.2, prof: 8,  heure: Date.now() - 2e6,  lat: 34.05, lon: -118.24 },
+  { lieu: 'Région de Tokyo, Japon',           mag: 5.6, prof: 22, heure: Date.now() - 5e6,  lat: 35.68, lon: 139.69 },
+  { lieu: 'Côte ouest de la Turquie',         mag: 6.1, prof: 10, heure: Date.now() - 9e6,  lat: 38.32, lon: 37.05 },
+  { lieu: 'Sumatra, Indonésie',               mag: 6.8, prof: 35, heure: Date.now() - 12e6, lat: -0.79, lon: 100.28 },
+  { lieu: 'Chaîne andine, Chili',             mag: 5.1, prof: 60, heure: Date.now() - 15e6, lat: -33.45, lon: -70.66 },
+  { lieu: 'Alaska, USA',                      mag: 4.8, prof: 12, heure: Date.now() - 18e6, lat: 61.37, lon: -152.40 },
+  { lieu: 'Grèce occidentale',                 mag: 4.5, prof: 15, heure: Date.now() - 21e6, lat: 38.02, lon: 22.45 },
+  { lieu: 'Islande, dorsale médio-atlantique', mag: 3.9, prof: 6, heure: Date.now() - 26e6, lat: 64.89, lon: -18.65 },
+  { lieu: 'Vanuatu, Pacifique Sud',            mag: 6.4, prof: 130,heure: Date.now() - 30e6, lat: -15.21, lon: 167.83 },
+  { lieu: 'Mexique, État de Oaxaca',          mag: 5.3, prof: 18, heure: Date.now() - 34e6, lat: 16.55, lon: -95.23 },
+  { lieu: 'Pérou, côte centrale',              mag: 5.8, prof: 40, heure: Date.now() - 39e6, lat: -12.05, lon: -77.04 },
+  { lieu: 'Italie centrale, Apennins',        mag: 4.0, prof: 9,  heure: Date.now() - 44e6, lat: 42.83, lon: 13.02 },
+  { lieu: 'Philippines, île de Luçon',        mag: 5.9, prof: 25, heure: Date.now() - 50e6, lat: 15.21, lon: 120.42 },
+  { lieu: 'Nouvelle-Zélande, Île du Sud',    mag: 4.6, prof: 11, heure: Date.now() - 55e6, lat: -45.03, lon: 168.66 },
+  { lieu: 'Kamchatka, Russie',                mag: 6.2, prof: 30, heure: Date.now() - 62e6, lat: 56.12, lon: 160.32 },
+  { lieu: 'Équateur, province de Manabí',    mag: 5.4, prof: 20, heure: Date.now() - 68e6, lat: -0.85, lon: -80.12 },
+  { lieu: 'Madagascar, côte est',             mag: 3.7, prof: 8,  heure: Date.now() - 74e6, lat: -18.95, lon: 48.23 },
+  { lieu: 'Papouasie-Nouvelle-Guinée',        mag: 6.0, prof: 45, heure: Date.now() - 80e6, lat: -6.31, lon: 145.85 },
+  { lieu: 'Alpes françaises, Savoie',         mag: 2.8, prof: 7,  heure: Date.now() - 84e6, lat: 45.42, lon: 6.68 },
+  { lieu: 'Açores, Atlantique Nord',          mag: 4.3, prof: 10, heure: Date.now() - 86e6, lat: 37.74, lon: -25.67 }
+];
+
+// Charge les données USGS ; en cas d'échec -> mode hors ligne + données fictives
+async function chargerDonnees() {
+  try {
+    const rep = await fetch(URL_USGS, { cache: 'no-store' });
+    if (!rep.ok) throw new Error('HTTP ' + rep.status);
+    const geojson = await rep.json();
+    seimes = geojson.features.map(f => ({
+      lieu: f.properties.place || 'Lieu inconnu',
+      mag: f.properties.mag ?? 0,
+      prof: f.properties.depth ?? 0,             // profondeur en km
+      heure: f.properties.time,                 // epoch ms
+      lat: f.geometry.coordinates[1],
+      lon: f.geometry.coordinates[0]
+    }));
+    document.getElementById('offline').style.display = 'none';
+  } catch (e) {
+    seimes = SEISMES_FICTIFS;
+    document.getElementById('offline').style.display = 'inline-block';
+  }
+  reconstruireMarqueurs();
+  mettreAJourCompteurs();
+}
+
+/* ============================================================
+   5. COMPTEURS PERMANENTS : nombre, magnitude max, heure de maj
+   ============================================================ */
+function mettreAJourCompteurs() {
+  const visibles = seimes.filter(s => s.mag >= minMagnitude);
+  document.getElementById('nb').textContent = visibles.length;
+  const max = visibles.length ? Math.max(...visibles.map(s => s.mag)).toFixed(1) : '–';
+  document.getElementById('magmax').textContent = max;
+  document.getElementById('maj').textContent =
+    new Date().toLocaleTimeString('fr-FR');
+}
+
+/* ============================================================
+   6. CLIC SUR UN SÉISME : fiche + météo Open-Meteo (sans clé)
+   ============================================================ */
+const fiche = document.getElementById('fiche');
+document.getElementById('fermer').addEventListener('click', () => { fiche.style.display = 'none'; });
+
+// Traduction des codes météo WMO (Open-Meteo) en français
+function descrireMeteo(code) {
+  const table = {
+    0: 'Ciel dégagé', 1: 'Plutôt dégagé', 2: 'Partiellement nuageux', 3: 'Couvert',
+    45: 'Brouillard', 48: 'Brouillard givrant',
+    51: 'Bruine légère', 53: 'Bruine', 55: 'Bruine forte',
+    61: 'Pluie légère', 63: 'Pluie', 65: 'Pluie forte',
+    71: 'Neige légère', 73: 'Neige', 75: 'Neige forte', 77: 'Grésil',
+    80: 'Averses légères', 81: 'Averses', 82: 'Fortes averses',
+    85: 'Averses de neige', 86: 'Fortes averses de neige',
+    95: 'Orage', 96: 'Orage avec grêle légère', 99: 'Orage avec forte grêle'
+  };
+  return table[code] ?? 'Conditions inconnues';
+}
+
+// Appelle l'API Open-Meteo pour la météo actuelle au point cliqué
+async function afficherMeteo(lat, lon) {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+              `&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m`;
+  const elChargement = document.getElementById('meteo-chargement');
+  const elMeteo = document.getElementById('meteo');
+  elChargement.style.display = 'block';
+  elMeteo.textContent = '';
+  try {
+    const rep = await fetch(url);
+    if (!rep.ok) throw new Error('HTTP ' + rep.status);
+    const d = await rep.json();
+    const c = d.current;
+    elChargement.style.display = 'none';
+    elMeteo.innerHTML =
+      `🌡️ <b>${c.temperature_2m.toFixed(1)} °C</b> — ${decrireMeteo(c.weather_code)}<br>` +
+      `💧 Humidité : ${c.relative_humidity_2m} % &nbsp;·&nbsp; 💨 Vent : ${c.wind_speed_10m.toFixed(0)} km/h`;
+  } catch (e) {
+    elChargement.textContent = 'Météo indisponible (hors ligne ?).';
+  }
+}
+
+function afficherFiche(s) {
+  document.getElementById('f-lieu').textContent = s.lieu;
+  document.getElementById('f-mag').textContent = 'M ' + s.mag.toFixed(1);
+  document.getElementById('f-prof').textContent = s.prof.toFixed(1) + ' km';
+  document.getElementById('f-heure').textContent = new Date(s.heure).toLocaleString('fr-FR');
+  fiche.style.display = 'block';
+  afficherMeteo(s.lat, s.lon);
+}
+
+/* Raycaster : détecte le clic sur un marqueur (sans confondre avec un drag) */
+const raycaster = new THREE.Raycaster();
+const souris = new THREE.Vector2();
+let downX = 0, downY = 0;
+renderer.domElement.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return; // c'était un glisser, pas un clic
+  souris.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(souris, camera);
+  const touches = raycaster.intersectObjects(groupeSeismes.children);
+  if (touches.length > 0) afficherFiche(touches[0].object.userData);
+});
+
+/* ============================================================
+   7. CURSEUR DE MAGNITUDE MINIMALE
+   ============================================================ */
+const curseur = document.getElementById('mag-filter');
+curseur.addEventListener('input', () => {
+  minMagnitude = parseFloat(curseur.value);
+  document.getElementById('mag-value').textContent = minMagnitude.toFixed(1);
+  reconstruireMarqueurs();
+  mettreAJourCompteurs();
+});
+
+/* ============================================================
+   8. MODE PRÉSENTATION : plein écran, la caméra se déplace
+      sur les 5 séismes les plus forts l'un après l'autre
+      et affiche leur fiche. Échap ou le bouton quittent.
+   ============================================================ */
+const btnPres = document.getElementById('btn-pres');
+let presentation = null; // null = mode présentation inactif
+const DUREE_VOYAGE = 2.5;  // secondes de déplacement vers un séisme
+const DUREE_PAUSE = 5;     // secondes d'arrêt sur chaque séisme
+
+// Fonction d'accélération douce (ease in-out cubique)
+function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+function demarrerPresentation() {
+  // Top 5 des séismes les plus forts parmi les données courantes
+  const top5 = [...seismes].sort((a, b) => b.mag - a.mag).slice(0, 5);
+  if (top5.length === 0) return;
+  document.documentElement.requestFullscreen?.(); // plein écran navigateur
+  btnPres.textContent = '⏹ Quitter la présentation';
+  controls.autoRotate = false;  // on arrête la rotation libre
+  controls.enabled = false;    // on bloque la souris pendant la séquence
+  presentation = { file: top5, index: 0, phase: 'voyage', t: 0,
+    depuis: camera.position.clone(), depuisCible: controls.target.clone(),
+    ciblePos: new THREE.Vector3(), cibleCible: new THREE.Vector3() };
+  preparerEtape();
+}
+
+// Prépare le déplacement de la caméra vers le séisme courant
+function preparerEtape() {
+  const s = presentation.file[presentation.index];
+  const dir = latLonVersVecteur(s.lat, s.lon, 1).normalize(); // direction du séisme
+  presentation.ciblePos = dir.clone().multiplyScalar(2.4);     // position caméra visée
+  presentation.cibleCible = dir.clone().multiplyScalar(RAYON); // le point visé = le séisme
+  presentation.depuis = camera.position.clone();
+  presentation.depuisCible = controls.target.clone();
+  presentation.t = 0;
+  presentation.phase = 'voyage';
+}
+
+function arreterPresentation() {
+  presentation = null;
+  controls.enabled = true;
+  controls.autoRotate = true;
+  btnPres.textContent = '🎬 Mode présentation';
+  fiche.style.display = 'none';
+  if (document.fullscreenElement) document.exitFullscreen?.();
+}
+
+btnPres.addEventListener('click', () => {
+  if (presentation) arreterPresentation(); else demarrerPresentation();
+});
+
+// Si l'utilisateur quitte le plein écran (Échap), on quitte aussi la présentation
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && presentation) arreterPresentation();
+});
+
+// Fait avancer la séquence : voyage caméra -> pause avec fiche -> séisme suivant
+function majPresentation(dt) {
+  const p = presentation;
+  if (p.phase === 'voyage') {
+    p.t += dt / DUREE_VOYAGE;
+    const k = easeInOut(Math.min(p.t, 1));
+    camera.position.lerpVectors(p.depuis, p.ciblePos, k);
+    controls.target.lerpVectors(p.depuisCible, p.cibleCible, k);
+    camera.lookAt(controls.target);
+    if (p.t >= 1) {
+      p.phase = 'pause';
+      p.t = 0;
+      afficherFiche(p.file[p.index]); // fiche + météo du séisme atteint
+    }
+  } else {
+    p.t += dt / DUREE_PAUSE;
+    if (p.t >= 1) {
+      p.index++;
+      if (p.index >= p.file.length) { arreterPresentation(); return; } // les 5 sont passés
+      preparerEtape();
+    }
+  }
+}
+
+/* ============================================================
+   9. BOUCLE D'ANIMATION + MISE À JOUR AUTO TOUTES LES 5 MIN
+   ============================================================ */
+const horloge = new THREE.Clock();
+function animer() {
+  requestAnimationFrame(animer);
+  const dt = horloge.getDelta();
+  if (presentation) majPresentation(dt);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+chargerDonnees();                                   // chargement initial
+setInterval(chargerDonnees, 5 * 60 * 1000);        // puis toutes les 5 minutes
+animer();
+</script>
+</body>
+</html>
